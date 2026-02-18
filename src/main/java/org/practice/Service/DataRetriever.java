@@ -2,6 +2,7 @@ package org.practice.Service;
 
 import org.practice.Config.DBConnection;
 import org.practice.Entity.InvoiceStatus;
+import org.practice.Entity.InvoiceStatusTotal;
 import org.practice.Entity.InvoiceTotal;
 
 import java.sql.Connection;
@@ -14,24 +15,57 @@ import java.util.List;
 public class DataRetriever {
     public List<InvoiceTotal> findInvoiceTotals(){
         try(Connection connection = new DBConnection().getConnection();
-            PreparedStatement ps = connection.prepareStatement("select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount\n" +
-                    "from invoice i\n" +
-                    "join invoice_line il on i.id = il.invoice_id\n" +
-                    "group by i.id, i.customer_name;");
+            PreparedStatement ps = connection.prepareStatement(
+                    "select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount from invoice i join invoice_line il on i.id = il.invoice_id group by i.id, i.customer_name;");
 
         ){
             ResultSet rs = ps.executeQuery();
             List<InvoiceTotal> invoiceTotals = new ArrayList<InvoiceTotal>();
-            while(rs.next()){
-                InvoiceTotal invoiceTotal = new InvoiceTotal();
-                invoiceTotal.setId_client(rs.getInt("id"));
-                invoiceTotal.setName_client(rs.getString("customer_name"));
-                invoiceTotal.setStatus(InvoiceStatus.valueOf(rs.getString("status")));
-                invoiceTotals.add(invoiceTotal);
-            }
-            return invoiceTotals;
+            return getInvoiceTotals(rs, invoiceTotals);
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
+
+    public List<InvoiceTotal> findConfirmedAndPaidInvoiceTotals(){
+        String sql = """
+                select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount from invoice i 
+                join invoice_line il on 
+                i.id = il.invoice_id 
+                where i.status = 'CONFIRMED' or i.status = 'PAID'
+                group by i.id, i.customer_name
+                """;
+        try(Connection connection = new DBConnection().getConnection();
+            PreparedStatement ps = connection.prepareStatement(sql);
+        ){
+            ResultSet rs = ps.executeQuery();
+            List<InvoiceTotal> invoiceTotalsPayedOrConfirmed = new ArrayList<>();
+            return getInvoiceTotals(rs, invoiceTotalsPayedOrConfirmed);
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+
+    }
+
+    private List<InvoiceTotal> getInvoiceTotals(ResultSet rs, List<InvoiceTotal> invoiceTotalsPayedOrConfirmed) throws SQLException {
+        while(rs.next()){
+            InvoiceTotal invoiceTotal = new InvoiceTotal();
+            invoiceTotal.setId_client(rs.getInt("id"));
+            invoiceTotal.setName_client(rs.getString("customer_name"));
+            invoiceTotal.setStatus(InvoiceStatus.valueOf(rs.getString("status")));
+            invoiceTotalsPayedOrConfirmed.add(invoiceTotal);
+        }
+        return invoiceTotalsPayedOrConfirmed;
+    }
+
+    private InvoiceStatusTotal computeStatusTotals(){
+        String sql = """
+                select sum(quantity * unit_price) as total_amount, status from invoice i 
+                join invoice_line il on i.id = il.invoice_id group by status;
+                """;
+        try(){} catch (RuntimeException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
 }
