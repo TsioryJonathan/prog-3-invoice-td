@@ -60,10 +60,26 @@ public class DataRetriever {
 
     private InvoiceStatusTotal computeStatusTotals(){
         String sql = """
-                select sum(quantity * unit_price) as total_amount, status from invoice i 
+                select status, sum(quantity * unit_price) as total_amount  from invoice i
                 join invoice_line il on i.id = il.invoice_id group by status;
                 """;
-        try(){} catch (RuntimeException e) {
+        try(Connection connection = new DBConnection().getConnection();
+                PreparedStatement ps = connection.prepareStatement(sql);
+                ){
+            ResultSet rs = ps.executeQuery();
+            InvoiceStatusTotal invoiceStatusTotal = new InvoiceStatusTotal();
+            while(rs.next()){
+                if(rs.getString("status").equals("CONFIRMED")){
+                    invoiceStatusTotal.setTotal_confirmed(rs.getDouble("total_amount"));
+                } else if(rs.getString("status").equals("PAID")){
+                    invoiceStatusTotal.setTotal_paid(rs.getDouble("total_amount"));
+                } else if(rs.getString("status").equals("CANCELLED")){
+                    invoiceStatusTotal.setTotal_draft(rs.getDouble("total_amount"));
+                }
+            }
+            return invoiceStatusTotal;
+
+        } catch (RuntimeException | SQLException e) {
             throw new RuntimeException(e);
         }
     }
