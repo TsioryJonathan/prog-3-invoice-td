@@ -6,6 +6,7 @@ import org.practice.Entity.InvoiceStatusTotal;
 import org.practice.Entity.InvoiceTaxSummary;
 import org.practice.Entity.InvoiceTotal;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -17,12 +18,19 @@ public class DataRetriever {
     public List<InvoiceTotal> findInvoiceTotals(){
         try(Connection connection = new DBConnection().getConnection();
             PreparedStatement ps = connection.prepareStatement(
-                    "select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount from invoice i join invoice_line il on i.id = il.invoice_id group by i.id, i.customer_name;");
+                    "select i.id, i.customer_name, i.status as status, sum(il.unit_price * il.quantity) as total_amount from invoice i join invoice_line il on i.id = il.invoice_id group by i.id, i.customer_name;");
 
         ){
             ResultSet rs = ps.executeQuery();
             List<InvoiceTotal> invoiceTotals = new ArrayList<InvoiceTotal>();
-            return getInvoiceTotals(rs, invoiceTotals);
+            while(rs.next()){
+                InvoiceTotal invoiceTotal = new InvoiceTotal();
+                invoiceTotal.setId_client(rs.getInt("id"));
+                invoiceTotal.setName_client(rs.getString("customer_name"));
+                invoiceTotal.setStatus(InvoiceStatus.valueOf(rs.getString("status")));
+                invoiceTotals.add(invoiceTotal);
+            }
+            return invoiceTotals;
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
@@ -30,7 +38,7 @@ public class DataRetriever {
 
     public List<InvoiceTotal> findConfirmedAndPaidInvoiceTotals(){
         String sql = """
-                select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount from invoice i
+                select i.id, i.customer_name,i.status, sum(il.unit_price * il.quantity) as total_amount from invoice i
                 join invoice_line il on
                 i.id = il.invoice_id
                 where i.status = 'CONFIRMED' or i.status = 'PAID'
@@ -41,25 +49,21 @@ public class DataRetriever {
         ){
             ResultSet rs = ps.executeQuery();
             List<InvoiceTotal> invoiceTotalsPayedOrConfirmed = new ArrayList<>();
-            return getInvoiceTotals(rs, invoiceTotalsPayedOrConfirmed);
+            while(rs.next()){
+                InvoiceTotal invoiceTotal = new InvoiceTotal();
+                invoiceTotal.setId_client(rs.getInt("id"));
+                invoiceTotal.setName_client(rs.getString("customer_name"));
+                invoiceTotal.setStatus(InvoiceStatus.valueOf(rs.getString("status")));
+                invoiceTotalsPayedOrConfirmed.add(invoiceTotal);
+            }
+            return invoiceTotalsPayedOrConfirmed;
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
 
     }
 
-    private List<InvoiceTotal> getInvoiceTotals(ResultSet rs, List<InvoiceTotal> invoiceTotalsPayedOrConfirmed) throws SQLException {
-        while(rs.next()){
-            InvoiceTotal invoiceTotal = new InvoiceTotal();
-            invoiceTotal.setId_client(rs.getInt("id"));
-            invoiceTotal.setName_client(rs.getString("customer_name"));
-            invoiceTotal.setStatus(InvoiceStatus.valueOf(rs.getString("status")));
-            invoiceTotalsPayedOrConfirmed.add(invoiceTotal);
-        }
-        return invoiceTotalsPayedOrConfirmed;
-    }
-
-    private InvoiceStatusTotal computeStatusTotals(){
+    public InvoiceStatusTotal computeStatusTotals(){
         String sql = """
                 select status, sum(quantity * unit_price) as total_amount  from invoice i
                 join invoice_line il on i.id = il.invoice_id group by status;
@@ -85,7 +89,7 @@ public class DataRetriever {
         }
     }
 
-    private Double computeWeightedTurnover(){
+    public Double computeWeightedTurnover(){
         String sql = """
                     select sum (case when status = 'CONFIRMED' then 0.5 * quantity * unit_price
                     when status = 'PAID' then quantity * unit_price
@@ -96,13 +100,16 @@ public class DataRetriever {
             PreparedStatement ps = connection.prepareStatement(sql);
         ){
             ResultSet rs = ps.executeQuery();
-            return rs.getDouble("weighted_turnover");
+            if(rs.next()){
+                return rs.getDouble("weighted_turnover");
+            }
+            return 0.0;
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
 
-    private List<InvoiceTaxSummary>  findInvoiceTaxSummaries() {
+    public List<InvoiceTaxSummary>  findInvoiceTaxSummaries() {
         String sql = """
                 select i.id as invoice_id, sum(il.quantity * il.unit_price) as total_without_tax,
                        sum(il.quantity * il.unit_price) * (tc.rate / 100) as tax,
@@ -132,4 +139,24 @@ public class DataRetriever {
         }
     }
 
-}
+    public BigDecimal computeWeightedTurnoverTtc(){
+        String sql = """
+                select sum (case when status = 'CONFIRMED' then 0.5 * quantity * unit_price * (1 + tc.rate / 100)
+                when status = 'PAID' then quantity * unit_price * (1 + tc.rate / 100)
+                else 0 end) as weighted_turnover_ttc from invoice i
+                join invoice_line il on i.id = il.invoice_id
+                join tax_config tc on i.id_tax_config = tc.id;
+                """;
+        try(Connection connection = new DBConnection().getConnection();
+            PreparedStatement ps = connection.prepareStatement(sql);)
+        {
+            ResultSet rs = ps.executeQuery();
+            if(rs.next()){
+                return rs.getBigDecimal("weighted_turnover_ttc");
+            }
+            return BigDecimal.ZERO;
+        }
+        catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }}
