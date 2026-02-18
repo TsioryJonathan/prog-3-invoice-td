@@ -29,9 +29,9 @@ public class DataRetriever {
 
     public List<InvoiceTotal> findConfirmedAndPaidInvoiceTotals(){
         String sql = """
-                select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount from invoice i 
-                join invoice_line il on 
-                i.id = il.invoice_id 
+                select i.id, i.customer_name, sum(il.unit_price * il.quantity) as total_amount from invoice i
+                join invoice_line il on
+                i.id = il.invoice_id
                 where i.status = 'CONFIRMED' or i.status = 'PAID'
                 group by i.id, i.customer_name
                 """;
@@ -80,6 +80,23 @@ public class DataRetriever {
             return invoiceStatusTotal;
 
         } catch (RuntimeException | SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private Double computeWeightedTurnover(){
+        String sql = """
+                    select sum (case when status = 'CONFIRMED' then 0.5 * quantity * unit_price
+                    when status = 'PAID' then quantity * unit_price
+                    else 0 end) as weighted_turnover from invoice i
+                    join invoice_line il on i.id = il.invoice_id;
+                """;
+        try(Connection connection = new DBConnection().getConnection();
+            PreparedStatement ps = connection.prepareStatement(sql);
+        ){
+            ResultSet rs = ps.executeQuery();
+            return rs.getDouble("weighted_turnover");
+        } catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
