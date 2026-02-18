@@ -3,6 +3,7 @@ package org.practice.Service;
 import org.practice.Config.DBConnection;
 import org.practice.Entity.InvoiceStatus;
 import org.practice.Entity.InvoiceStatusTotal;
+import org.practice.Entity.InvoiceTaxSummary;
 import org.practice.Entity.InvoiceTotal;
 
 import java.sql.Connection;
@@ -97,6 +98,36 @@ public class DataRetriever {
             ResultSet rs = ps.executeQuery();
             return rs.getDouble("weighted_turnover");
         } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private List<InvoiceTaxSummary>  findInvoiceTaxSummaries() {
+        String sql = """
+                select i.id as invoice_id, sum(il.quantity * il.unit_price) as total_without_tax,
+                       sum(il.quantity * il.unit_price) * (tc.rate / 100) as tax,
+                       sum(il.quantity * il.unit_price) * (1 + (tc.rate / 100)) as total_with_tax
+                from invoice i
+                         join invoice_line il on i.id = il.invoice_id
+                         join tax_config tc on i.id_tax_config = tc.id
+                group by i.id, tc.rate
+                order by i.id;
+                """;
+        try(Connection connection = new DBConnection().getConnection();
+            PreparedStatement ps = connection.prepareStatement(sql);
+        ){
+            ResultSet rs = ps.executeQuery();
+            List<InvoiceTaxSummary> invoiceTaxSummaries = new ArrayList<>();
+            while(rs.next()){
+                InvoiceTaxSummary invoiceTaxSummary = new InvoiceTaxSummary();
+                invoiceTaxSummary.setId_invoice(rs.getInt("invoice_id"));
+                invoiceTaxSummary.setNo_tax(rs.getInt("total_without_tax"));
+                invoiceTaxSummary.setTax(rs.getInt("tax"));
+                invoiceTaxSummary.setTotalWithTax(rs.getInt("total_with_tax"));
+                invoiceTaxSummaries.add(invoiceTaxSummary);
+            }
+            return invoiceTaxSummaries;
+        }catch (SQLException e) {
             throw new RuntimeException(e);
         }
     }
